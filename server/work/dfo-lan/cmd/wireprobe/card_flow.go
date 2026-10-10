@@ -183,7 +183,17 @@ func (w *worldSession) settlementExit(p []byte) (*dungeon.Session, []outboundPac
 		}
 		w.selectingDungeon = false
 		ack.Name = "settlement_exit_ack"
-		w.legion.dimCloisterStage = -1
+		// ★★ 2026-10-11：**这里不再把界号清成 -1**。
+		//
+		// 原实现写 `w.legion.dimCloisterStage = -1`，等于玩家一回城就把"下一界界号"
+		// 抹掉；而 `dimCloisterCleared`（已清界数）已经在清关时推到 1
+		// ⇒ 记忆/进图按第 1 界算、状态帧按第 2 界发，两边自相矛盾
+		// ⇒ 业主实机「回城后进不了下一界」。
+		//
+		// 抄分享包 D 段（`partyrun.PrepareCloisterNext` + C72 段）的口径：**推进要被保留**，
+		// 回城只是离开副本，不是重置进度。界号已在 `advanceCloisterStage` 里推进过，
+		// 这里保持原样；真正的重置只发生在建队（`dimCloisterStart`）与解散。
+		_ = w.legion
 		return nil, append([]outboundPacket{ack}, route[1:]...), nil
 	}
 	// [ISPINS-ARENA-BOSS] 伊斯大陆的 CMD72 全部不走通用翻牌/结算：官服 s4

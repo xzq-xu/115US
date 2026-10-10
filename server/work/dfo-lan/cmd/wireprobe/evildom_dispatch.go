@@ -183,7 +183,23 @@ func (client *gameConnection) dispatchEvildom(requestData *clientRequest) dispat
 
 	// 进图确认（CMD2045）也在这里接管：它**带着玩家选中的关卡号**，是加载副本的
 	// 唯一时机（CMD2043 只开窗口）。
+	//
+	// ★★ 2026-10-11 事故修复（业主：末世录建队 → 选难度 → 进图，变成"第 1 界"）：
+	//
+	// 这一支**必须带 `s.isDimCloister()` 门**。军团家族（末世录/伊斯/维纳斯/苏醒之森）
+	// **共用 CMD2045 这个信封**，而本派发器排在 `dispatchLegion` 之前；
+	// 少了这道门，末世录的进图确认帧就会被次元回廊接走、加载"第 1 界"。
+	// 实机日志（会话 `..._20261011_014829_293805`）正是：
+	//
+	//	apocalypse_party_probe             id=12   ch=119  ← 末世录建队（正常）
+	//	dim_cloister_start_foreign_content id=2043 ch=119  ← CMD2043 内容号不符，正确放行
+	//	dim_cloister_stage_loaded          id=2045 ch=119  ← 但 CMD2045 被本支接走了 ❌
+	//
+	// 判据与同文件里 `CMD2080` / `CMD2081` 一致：**用内容身份，不用频道号**。
 	if requestData.frame.ID == legion.CmdEnterDungeon {
+		if !s.isDimCloister() {
+			return dispatchNext
+		}
 		result, err := s.dimCloisterLoadStage(w, requestData.plaintext)
 		if err != nil {
 			client.event(map[string]any{

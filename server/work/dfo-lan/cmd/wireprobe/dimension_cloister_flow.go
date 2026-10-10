@@ -1303,13 +1303,13 @@ func (s *legionSession) dimCloisterAcknowledgeStage(w *worldSession, stage int) 
 			"kind": "dim_cloister_stage_cleared_failed", "stage": stage, "error": err.Error(),
 		}}}
 	}
-	s.dimCloisterCleared = stage + 1
+	s.advanceCloisterStage(stage)
 	// ★ 第二十一轮：本界已清 ⇒ 下一界的开窗会话要重新开始（否则回城开窗只会收到
 	// "已选"帧、拿不到关卡列表，业主实机「不能选下一界」就是这么来的）。
 	s.dimCloisterWindowAcked = false
 	s.dimCloisterWindowDeadline = time.Time{}
-	log.Printf("dim cloister stage cleared: stage=%d cleared=%d info=%s frames=%d",
-		stage, s.dimCloisterCleared, name, len(progress))
+	log.Printf("dim cloister stage cleared: stage=%d cleared=%d stage_field=%d info=%s frames=%d",
+		stage, s.dimCloisterCleared, s.dimCloisterStage, name, len(progress))
 	return legionResult{
 		Packets: progress,
 		Events: []map[string]any{{
@@ -1321,6 +1321,39 @@ func (s *legionSession) dimCloisterAcknowledgeStage(w *worldSession, stage int) 
 			"frames":        len(progress),
 		}},
 	}
+}
+
+// advanceCloisterStage 是本界的**推进闸门**：把"已清界数"和"下一界界号"一起往前推。
+//
+// ★★ 2026-10-11 抄自分享包（`diff/新增文件/源码/internal/partyrun/dimension_cloister.go`
+// 的 `PrepareCloisterNext` + `cmd/wireprobe/party_exit.go` 的 C72 段）：
+//
+// 分享包那套的推进条件是「本界已清 **且** 全队返回写入已完成」才 `Stage++` 并重抽下一界
+// （多人共享 run 的屏障）。本机是单机口径，退化成**本界确认已清即推进**。
+//
+// 为什么必须有这一步：本仓此前只推 `dimCloisterCleared`（已清界数），
+// 而 `dimCloisterStage`（下一界的界号）从没跟着走，且 `card_flow.go` 的回城分支
+// 还把它清成 -1。于是回城开窗时 `dimCloisterProgressPackets(memory, cleared)` 发的
+// 是"下一界"的记录帧，但进图/记忆两处仍按第 1 界算 ⇒ 客户端手里的进度自相矛盾，
+// 结果就是业主看到的「回城后进不了下一界」。
+func (s *legionSession) advanceCloisterStage(stage int) {
+	if s == nil {
+		return
+	}
+	// ★ 幂等闸门（必须）：击杀时先推进一次（stage=0 ⇒ cleared=1、stage 位=1），
+	// 12 秒后客户端发 CMD2046，`dimCloisterStageCleared` 又拿 `s.dimCloisterStage`（已是 1）
+	// 来调这里 —— 没有这道闸门就会**连跳两界**（cleared=2、发 dungeon2）。
+	// 判据与分享包的 `PrepareCloisterNext` 同义：**只有"本界比已清界数还新"才推进**。
+	if stage < s.dimCloisterCleared {
+		return
+	}
+	newCleared := stage + 1
+	if newCleared > len(legion.DimCloisterStageDungeons) {
+		newCleared = len(legion.DimCloisterStageDungeons)
+	}
+	s.dimCloisterCleared = newCleared
+	// 已清界数即"下一界界号"（第 1 界清完 ⇒ 可进第 2 界）。
+	s.dimCloisterStage = newCleared
 }
 
 // dimCloisterStageCleared 推「下一界可挑」的权威状态帧（本界记录态 + 开窗列表态）。
